@@ -183,7 +183,7 @@ function parseGenshinArgs(
   const trimmed = rawArgs.trim();
   if (!trimmed) return null;
 
-  const match = trimmed.match(/^(\d{1,32})(?:\s+([^\s]+))?$/);
+  const match = trimmed.match(/^(\d{1,32})(?:\s+\(?([^\s()]+)\)?)?$/);
   if (!match) return null;
 
   const userId = normalizeNumericToken(match[1]);

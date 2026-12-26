@@ -11,9 +11,6 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   );
   const effectiveAppUrl = resolvePublicBaseUrl(process.env);
   const appUrlConfigured = Boolean(effectiveAppUrl);
-  const allowedChatsRestricted = Boolean(
-    process.env.TELEGRAM_ALLOWED_CHAT_IDS?.trim(),
-  );
   const telegramMode =
     process.env.TELEGRAM_MODE?.trim().toLowerCase() === "polling"
       ? "polling"
@@ -30,11 +27,11 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       ok: true,
       service: "telegram-region-checker-backend",
       supportedGames: ALL_GAMES,
+      publicAccess: true,
       telegramMode,
       botTokenConfigured,
       webhookSecretConfigured,
       appUrlConfigured,
-      allowedChatsRestricted,
       recommendedWebhookUrl,
     },
     {

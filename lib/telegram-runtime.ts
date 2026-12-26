@@ -2,6 +2,7 @@ import axios from "axios";
 import { asObject, gameShortLabel, transportToError } from "./checker-shared";
 import { checkGameAccount } from "./game-checker";
 import {
+  BOT_FATHER_COMMANDS,
   buildWebhookUrl,
   formatErrorReplyHtml,
   formatHelpReplyHtml,
@@ -14,17 +15,56 @@ import {
 const TELEGRAM_API_TIMEOUT_MS = 8_000;
 const POLL_TIMEOUT_SECONDS = 25;
 const POLL_RETRY_DELAY_MS = 3_000;
+const MAX_SEEN_UPDATES = 500;
 
-export function getAllowedChatIds(): Set<string> | null {
-  const raw = process.env.TELEGRAM_ALLOWED_CHAT_IDS?.trim();
-  if (!raw) return null;
+const recentUpdateIds = new Set<number>();
 
-  const ids = raw
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter((entry) => /^-?\d+$/.test(entry));
+function markUpdateSeen(update: Record<string, unknown>): boolean {
+  const updateId = update.update_id;
+  if (typeof updateId !== "number" || !Number.isSafeInteger(updateId)) {
+    return false;
+  }
+  if (recentUpdateIds.has(updateId)) {
+    return true;
+  }
+  recentUpdateIds.add(updateId);
+  if (recentUpdateIds.size > MAX_SEEN_UPDATES) {
+    const oldest = recentUpdateIds.values().next().value;
+    if (oldest !== undefined) {
+      recentUpdateIds.delete(oldest);
+    }
+  }
+  return false;
+}
 
-  return ids.length > 0 ? new Set(ids) : null;
+function sendTypingAction(botToken: string, chatId: number | string): void {
+  void axios
+    .post(
+      `https://api.telegram.org/bot${botToken}/sendChatAction`,
+      { chat_id: chatId, action: "typing" },
+      {
+        timeout: 3_000,
+        validateStatus: () => true,
+        headers: { "Content-Type": "application/json" },
+      },
+    )
+    .catch(() => undefined);
+}
+
+export async function syncBotCommands(botToken: string): Promise<void> {
+  try {
+    await axios.post(
+      `https://api.telegram.org/bot${botToken}/setMyCommands`,
+      { commands: BOT_FATHER_COMMANDS },
+      {
+        timeout: TELEGRAM_API_TIMEOUT_MS,
+        validateStatus: () => true,
+        headers: { "Content-Type": "application/json" },
+      },
+    );
+  } catch {
+    // Non-fatal: bot works even if setMyCommands fails transiently.
+  }
 }
 
 export async function sendTelegramMessage(
@@ -60,8 +100,10 @@ export async function sendTelegramMessage(
   );
 
   if (response.status < 200 || response.status >= 300) {
+    const data = asObject(response.data);
     console.error("[Telegram Bot] Failed to deliver reply", {
       status: response.status,
+      description: data?.description,
     });
   }
 }
@@ -70,6 +112,10 @@ export async function processTelegramUpdate(
   botToken: string,
   update: Record<string, unknown>,
 ): Promise<void> {
+  if (markUpdateSeen(update)) {
+    return;
+  }
+
   const message = asObject(update.message);
   if (!message) return;
 
@@ -88,12 +134,6 @@ export async function processTelegramUpdate(
     (typeof rawChatId !== "number" && typeof rawChatId !== "string") ||
     typeof rawText !== "string"
   ) {
-    return;
-  }
-
-  const chatId = String(rawChatId);
-  const allowedChats = getAllowedChatIds();
-  if (allowedChats && !allowedChats.has(chatId)) {
     return;
   }
 
@@ -133,6 +173,8 @@ export async function processTelegramUpdate(
       return;
     }
 
+    sendTypingAction(botToken, rawChatId);
+
     const result = await checkGameAccount(
       parsed.game,
       parsed.userId,
@@ -166,10 +208,12 @@ export async function processTelegramUpdate(
 }
 
 export async function registerWebhookOnBoot(): Promise<void> {
-  if (process.env.AUTO_REGISTER_WEBHOOK !== "1") return;
-
   const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
   if (!botToken) return;
+
+  await syncBotCommands(botToken);
+
+  if (process.env.AUTO_REGISTER_WEBHOOK === "0") return;
 
   const webhookUrl = buildWebhookUrl(resolvePublicBaseUrl(process.env));
   if (!webhookUrl || webhookUrl.startsWith("http://localhost")) return;
@@ -242,6 +286,7 @@ export function startTelegramPollingIfEnabled(): void {
       // Proceed to polling; getUpdates will retry if transient.
     }
 
+    await syncBotCommands(botToken);
     console.info("[Telegram Polling] Started long-polling loop for bot updates.");
     let offset = 0;
 

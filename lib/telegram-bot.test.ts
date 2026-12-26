@@ -79,6 +79,13 @@ test("parseBotCommand routes .ml, .mcgg, .pubg, .ff, and .gi commands correctly"
     userId: "800000001",
     zoneId: "os_asia",
   });
+
+  assert.deepEqual(parseBotCommand(".gi 800000001 (asia)"), {
+    type: "check",
+    game: "genshin",
+    userId: "800000001",
+    zoneId: "os_asia",
+  });
 });
 
 test("parseBotCommand handles /start, /help, usage errors, and unrelated chatter", () => {

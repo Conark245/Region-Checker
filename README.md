@@ -1,8 +1,8 @@
 # Multi-Game Region & Double Diamond Telegram Bot Backend
 
-Headless Telegram Bot API backend built with Next.js App Router (Node.js runtime) for checking player accounts across **Mobile Legends: Bang Bang**, **Magic Chess: Go Go**, **PUBG Mobile**, **Free Fire**, and **Genshin Impact** — with full **Double Diamond** tier checking (`50+50`, `150+150`, `250+250`, `500+500`) for MLBB and MCGG.
+Headless public Telegram Bot API backend built with Next.js App Router (Node.js runtime) for checking player accounts across **Mobile Legends: Bang Bang**, **Magic Chess: Go Go**, **PUBG Mobile**, **Free Fire**, and **Genshin Impact** — with full **Double Diamond** tier checking (`50+50`, `150+150`, `250+250`, `500+500`) for MLBB and MCGG.
 
-No web UI is exposed; all endpoints return JSON or process Telegram Bot updates directly.
+No web UI is exposed; the bot responds publicly in all private chats and Telegram groups.
 
 ## Supported Telegram Commands
 
@@ -35,7 +35,7 @@ Double Diamond Tiers
 ## BotFather Setup
 
 1. Create a bot via `@BotFather` (`/newbot`) and copy the `TELEGRAM_BOT_TOKEN`.
-2. Disable Group Privacy (`/setprivacy` -> select bot -> `Disable`) so dot commands (`.ml`, `.mcgg`, `.pubg`, `.ff`, `.gi`) work inside Telegram groups.
+2. Disable Group Privacy (`/setprivacy` -> select bot -> `Disable`) so everyone in Telegram groups can use dot commands (`.ml`, `.mcgg`, `.pubg`, `.ff`, `.gi`).
 3. Optional `/setcommands` list:
 
 ```text
@@ -68,9 +68,8 @@ Copy `.env.example` to `.env`:
 | --- | --- | --- | --- |
 | `TELEGRAM_BOT_TOKEN` | Yes | — | Bot token from `@BotFather` |
 | `TELEGRAM_MODE` | No | `webhook` | `webhook` (Render, Railway, HTTPS VPS) or `polling` (VPS without domain/HTTPS) |
-| `AUTO_REGISTER_WEBHOOK` | No | `0` | Set to `1` to call Telegram `setWebhook` automatically on server boot |
+| `AUTO_REGISTER_WEBHOOK` | No | `1` | Automatically calls Telegram `setWebhook` on server boot when an HTTPS URL is detected (`0` to disable) |
 | `TELEGRAM_WEBHOOK_SECRET` | No | — | Secret token sent by Telegram in `X-Telegram-Bot-Api-Secret-Token` |
-| `TELEGRAM_ALLOWED_CHAT_IDS` | No | — | Optional comma-separated list of permitted Telegram chat/group IDs |
 | `APP_URL` | No | — | Public HTTPS base URL (auto-detected on Render/Railway via `RENDER_EXTERNAL_URL` / `RAILWAY_PUBLIC_DOMAIN`) |
 | `PORT` | No | `3000` | HTTP server port |
 
@@ -78,7 +77,7 @@ Copy `.env.example` to `.env`:
 
 ### 1. VPS (Docker Compose — Fastest)
 
-Ideal whether you have a domain (webhook) or only an IP address (`TELEGRAM_MODE=polling`):
+Ideal whether you have a domain (`webhook`) or only an IP address (`TELEGRAM_MODE=polling`):
 
 ```bash
 cp .env.example .env
@@ -109,14 +108,6 @@ pm2 start npm --name "telegram-region-bot" -- start
 pm2 save
 ```
 
-If using a custom HTTPS reverse proxy (Nginx / Caddy), keep `TELEGRAM_MODE=webhook`, set `APP_URL=https://your-domain.com`, and register the webhook:
-
-```bash
-curl -X POST http://localhost:3000/api/telegram/webhook-admin \
-  -H "Content-Type: application/json" \
-  -d '{"action":"register"}'
-```
-
 ### 3. Railway
 
 `railway.json` is preconfigured with `NIXPACKS` build/start commands and `/api/telegram/status` health checks.
@@ -125,17 +116,16 @@ curl -X POST http://localhost:3000/api/telegram/webhook-admin \
 2. Add environment variables:
    - `TELEGRAM_BOT_TOKEN=<your-token>`
    - `TELEGRAM_MODE=webhook`
-   - `AUTO_REGISTER_WEBHOOK=1`
    - `TELEGRAM_WEBHOOK_SECRET=<random-secret>`
-3. Generate a Public Domain under **Settings -> Networking**. Railway injects `RAILWAY_PUBLIC_DOMAIN` automatically, and `AUTO_REGISTER_WEBHOOK=1` registers `https://<your-domain>/api/telegram/webhook` on startup.
+3. Generate a Public Domain under **Settings -> Networking**. Railway injects `RAILWAY_PUBLIC_DOMAIN` automatically and registers your webhook on startup.
 
 ### 4. Render
 
-`render.yaml` is preconfigured as a Render Blueprint (`singapore` region, `/api/telegram/status` health check).
+`render.yaml` and `Dockerfile` are both ready for Render (`singapore` region, `/api/telegram/status` health check).
 
-1. Connect your GitHub repository as a **Blueprint** in Render.
-2. Set `TELEGRAM_BOT_TOKEN` in Render Environment Variables (`RENDER_EXTERNAL_URL` and `TELEGRAM_WEBHOOK_SECRET` are wired automatically).
-3. Deploy — `AUTO_REGISTER_WEBHOOK=1` registers your Render HTTPS webhook URL automatically on boot.
+1. Connect your GitHub repository in Render (Blueprint or Web Service).
+2. Set `TELEGRAM_BOT_TOKEN` in Render Environment Variables (`RENDER_EXTERNAL_URL` is provided automatically by Render).
+3. Deploy — the server automatically registers `https://<your-service>.onrender.com/api/telegram/webhook` on startup.
 
 ## Local Development & Tests
 

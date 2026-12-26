@@ -9,6 +9,6 @@ export async function register(): Promise<void> {
       return;
     }
 
-    await registerWebhookOnBoot();
+    void registerWebhookOnBoot();
   }
 }
