@@ -1,11 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ALL_GAMES } from "@/lib/checker-shared";
-import { buildWebhookUrl, resolvePublicBaseUrl } from "@/lib/telegram-bot";
+import {
+  buildWebhookUrl,
+  extractPublicHttpsOrigin,
+  normalizeBotToken,
+  resolvePublicBaseUrl,
+} from "@/lib/telegram-bot";
+import {
+  ensureWebhookFromRequestOrigin,
+  fetchLiveTelegramDiagnostics,
+  getTelegramRuntimeDiagnostics,
+} from "@/lib/telegram-runtime";
 
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
-  const botTokenConfigured = Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim());
+  const botToken = normalizeBotToken(process.env.TELEGRAM_BOT_TOKEN);
+  const botTokenConfigured = Boolean(botToken);
   const webhookSecretConfigured = Boolean(
     process.env.TELEGRAM_WEBHOOK_SECRET?.trim(),
   );
@@ -16,11 +27,20 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       ? "polling"
       : "webhook";
 
-  const requestHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
-  const requestProto = req.headers.get("x-forwarded-proto") || "https";
-  const derivedOrigin = requestHost ? `${requestProto}://${requestHost}` : undefined;
+  const derivedOrigin = extractPublicHttpsOrigin(
+    req.headers.get("x-forwarded-host") || req.headers.get("host"),
+    req.headers.get("x-forwarded-proto") || "https",
+  );
+
+  if (derivedOrigin) {
+    ensureWebhookFromRequestOrigin(derivedOrigin);
+  }
 
   const recommendedWebhookUrl = buildWebhookUrl(effectiveAppUrl, derivedOrigin);
+  const runtimeDiagnostics = getTelegramRuntimeDiagnostics();
+  const liveTelegram = botToken
+    ? await fetchLiveTelegramDiagnostics(botToken)
+    : null;
 
   return NextResponse.json(
     {
@@ -30,9 +50,22 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       publicAccess: true,
       telegramMode,
       botTokenConfigured,
+      botTokenValid: liveTelegram?.botTokenValid ?? runtimeDiagnostics.botTokenValid,
+      botUsername: liveTelegram?.botUsername ?? runtimeDiagnostics.botUsername,
       webhookSecretConfigured,
       appUrlConfigured,
       recommendedWebhookUrl,
+      activeWebhookUrl:
+        liveTelegram?.webhookUrl ?? runtimeDiagnostics.registeredWebhookUrl,
+      pendingUpdateCount: liveTelegram?.pendingUpdateCount ?? null,
+      lastTelegramWebhookError: liveTelegram?.lastTelegramWebhookError ?? null,
+      lastWebhookError: runtimeDiagnostics.lastWebhookError,
+      lastTokenError: runtimeDiagnostics.lastTokenError,
+      lastReplyError: runtimeDiagnostics.lastReplyError,
+      lastIncomingUpdateAt: runtimeDiagnostics.lastIncomingUpdateAt,
+      pollingActive: runtimeDiagnostics.pollingActive,
+      lastPollOkAt: runtimeDiagnostics.lastPollOkAt,
+      lastPollError: runtimeDiagnostics.lastPollError,
     },
     {
       headers: {

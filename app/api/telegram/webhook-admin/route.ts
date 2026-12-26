@@ -1,11 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import axios from "axios";
 import { asObject } from "@/lib/checker-shared";
-import { buildWebhookUrl, resolvePublicBaseUrl } from "@/lib/telegram-bot";
+import {
+  buildWebhookUrl,
+  extractPublicHttpsOrigin,
+  isValidWebhookSecret,
+  normalizeBotToken,
+  resolvePublicBaseUrl,
+} from "@/lib/telegram-bot";
 
 export const runtime = "nodejs";
 
-const TELEGRAM_API_TIMEOUT_MS = 6_000;
+const TELEGRAM_API_TIMEOUT_MS = 8_000;
 
 function isSameOrigin(req: NextRequest): boolean {
   const origin = req.headers.get("origin");
@@ -29,7 +35,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const botToken = normalizeBotToken(process.env.TELEGRAM_BOT_TOKEN);
   if (!botToken) {
     return NextResponse.json(
       {
@@ -76,12 +82,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
 
     if (action === "register") {
-      const requestHost =
-        req.headers.get("x-forwarded-host") || req.headers.get("host");
-      const requestProto = req.headers.get("x-forwarded-proto") || "https";
-      const derivedOrigin = requestHost
-        ? `${requestProto}://${requestHost}`
-        : undefined;
+      const derivedOrigin = extractPublicHttpsOrigin(
+        req.headers.get("x-forwarded-host") || req.headers.get("host"),
+        req.headers.get("x-forwarded-proto") || "https",
+      );
       const effectiveAppUrl = resolvePublicBaseUrl(process.env);
       const webhookUrl = buildWebhookUrl(effectiveAppUrl, derivedOrigin);
 
@@ -98,11 +102,21 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
       const payload: Record<string, unknown> = {
         url: webhookUrl,
-        allowed_updates: ["message"],
+        allowed_updates: ["message", "edited_message"],
       };
 
       const secret = process.env.TELEGRAM_WEBHOOK_SECRET?.trim();
       if (secret) {
+        if (!isValidWebhookSecret(secret)) {
+          return NextResponse.json(
+            {
+              ok: false,
+              message:
+                "TELEGRAM_WEBHOOK_SECRET allows only A-Z, a-z, 0-9, _ and - (1-256 chars).",
+            },
+            { status: 400 },
+          );
+        }
         payload.secret_token = secret;
       }
 

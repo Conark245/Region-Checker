@@ -370,7 +370,7 @@ export function statusToError(
 
 export function transportToError(
   error: unknown,
-  gameLabel = "BuzzGaming",
+  gameLabel = "Region Checker",
 ): CheckerApiError {
   if (error instanceof CheckerApiError) return error;
 

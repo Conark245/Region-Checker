@@ -84,6 +84,7 @@ TELEGRAM_MODE=webhook
 AUTO_REGISTER_WEBHOOK=1
 
 # Optional secret token sent by Telegram in X-Telegram-Bot-Api-Secret-Token (webhook mode)
+# Allowed characters only: A-Z, a-z, 0-9, _ and -
 TELEGRAM_WEBHOOK_SECRET=
 ```
 
@@ -92,9 +93,11 @@ TELEGRAM_WEBHOOK_SECRET=
 | `TELEGRAM_BOT_TOKEN` | Yes | — | Bot token from `@BotFather` |
 | `TELEGRAM_MODE` | No | `webhook` | `webhook` (Render, Railway, HTTPS VPS) or `polling` (VPS without domain/HTTPS) |
 | `AUTO_REGISTER_WEBHOOK` | No | `1` | Automatically calls Telegram `setWebhook` on server boot when an HTTPS URL is detected (`0` to disable) |
-| `TELEGRAM_WEBHOOK_SECRET` | No | — | Secret token sent by Telegram in `X-Telegram-Bot-Api-Secret-Token` |
+| `TELEGRAM_WEBHOOK_SECRET` | No | — | Secret token sent by Telegram in `X-Telegram-Bot-Api-Secret-Token` (`A-Za-z0-9_-` only) |
 | `APP_URL` | No | — | Public HTTPS base URL (auto-detected on Render/Railway via `RENDER_EXTERNAL_URL` / `RAILWAY_PUBLIC_DOMAIN`) |
 | `PORT` | No | `3000` | HTTP server port |
+
+> Tip: After deploying, open `https://<your-domain>/api/telegram/status` in a browser to verify `botTokenValid`, `botUsername`, `activeWebhookUrl`, and `lastTelegramWebhookError`. If Render free tier sleeps or `polling` is preferred without a public URL, set `TELEGRAM_MODE=polling`.
 
 ## Deployment Guides
 

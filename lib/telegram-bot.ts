@@ -246,7 +246,10 @@ function usageMessageForGame(game: GameKind): string {
  * Also supports /start, /help, .help.
  */
 export function parseBotCommand(text: string): ParsedBotCommand {
-  const input = text.trim();
+  const input = text
+    .replace(/[\u200B-\u200F\uFEFF]/g, "")
+    .replace(/\u00A0/g, " ")
+    .trim();
   if (!input) return { type: "ignore" };
 
   const cmdMatch = input.match(
@@ -550,31 +553,100 @@ export function formatErrorReplyHtml(
   return [`<b>${escapeTelegramHtml(heading)}</b>`, escapeTelegramHtml(message)].join("\n");
 }
 
+export function normalizeBotToken(raw?: string | null): string | undefined {
+  if (!raw) return undefined;
+  let cleaned = raw.trim();
+  if (
+    (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'"))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  cleaned = cleaned.replace(/^bot(?=\d+:)/i, "");
+  return cleaned || undefined;
+}
+
+export function isValidWebhookSecret(secret: string): boolean {
+  return /^[A-Za-z0-9_-]{1,256}$/.test(secret);
+}
+
+function normalizeHttpOriginCandidate(raw?: string): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed || trimmed === "MY_APP_URL") return undefined;
+
+  const withScheme = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : /^(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(trimmed)
+      ? `http://${trimmed}`
+      : `https://${trimmed}`;
+
+  try {
+    const parsed = new URL(withScheme);
+    return parsed.origin;
+  } catch {
+    return undefined;
+  }
+}
+
+function isPrivateOrLocalHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  if (
+    lower === "localhost" ||
+    lower === "127.0.0.1" ||
+    lower === "0.0.0.0" ||
+    lower === "::1" ||
+    lower.endsWith(".local") ||
+    lower.endsWith(".internal")
+  ) {
+    return true;
+  }
+
+  if (/^10\./.test(lower) || /^192\.168\./.test(lower)) {
+    return true;
+  }
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(lower)) {
+    return true;
+  }
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(lower)) {
+    return true;
+  }
+  return !lower.includes(".");
+}
+
+export function extractPublicHttpsOrigin(
+  hostHeader?: string | null,
+  protoHeader?: string | null,
+): string | undefined {
+  const rawHost = hostHeader?.split(",")[0]?.trim();
+  if (!rawHost) return undefined;
+
+  const rawProto = protoHeader?.split(",")[0]?.trim().toLowerCase() || "https";
+  if (rawProto !== "https") return undefined;
+
+  try {
+    const parsed = new URL(`https://${rawHost}`);
+    if (isPrivateOrLocalHostname(parsed.hostname)) {
+      return undefined;
+    }
+    return parsed.origin;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Resolves the deployment's public HTTPS URL across custom VPS APP_URL,
- * Render (RENDER_EXTERNAL_URL), and Railway (RAILWAY_PUBLIC_DOMAIN).
+ * Render (RENDER_EXTERNAL_URL / RENDER_EXTERNAL_HOSTNAME), and Railway (RAILWAY_PUBLIC_DOMAIN).
  */
 export function resolvePublicBaseUrl(
   env: Record<string, string | undefined> = process.env,
 ): string | undefined {
-  const rawAppUrl = env.APP_URL?.trim();
-  if (rawAppUrl && rawAppUrl !== "MY_APP_URL") {
-    return rawAppUrl;
-  }
-
-  const renderExternalUrl = env.RENDER_EXTERNAL_URL?.trim();
-  if (renderExternalUrl) {
-    return renderExternalUrl;
-  }
-
-  const railwayDomain = env.RAILWAY_PUBLIC_DOMAIN?.trim();
-  if (railwayDomain) {
-    return /^https?:\/\//i.test(railwayDomain)
-      ? railwayDomain
-      : `https://${railwayDomain}`;
-  }
-
-  return undefined;
+  return (
+    normalizeHttpOriginCandidate(env.APP_URL) ??
+    normalizeHttpOriginCandidate(env.RENDER_EXTERNAL_URL) ??
+    normalizeHttpOriginCandidate(env.RENDER_EXTERNAL_HOSTNAME) ??
+    normalizeHttpOriginCandidate(env.RAILWAY_PUBLIC_DOMAIN)
+  );
 }
 
 export function buildWebhookUrl(
@@ -589,7 +661,9 @@ export function buildWebhookUrl(
     const trimmed = candidate.trim();
     if (trimmed === "MY_APP_URL") continue;
     try {
-      const parsed = new URL(trimmed);
+      const normalized = normalizeHttpOriginCandidate(trimmed);
+      if (!normalized) continue;
+      const parsed = new URL(normalized);
       if (parsed.protocol === "https:" || parsed.hostname === "localhost") {
         return `${parsed.origin}/api/telegram/webhook`;
       }

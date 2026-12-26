@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "node:crypto";
 import { asObject } from "@/lib/checker-shared";
+import { normalizeBotToken } from "@/lib/telegram-bot";
 import { processTelegramUpdate } from "@/lib/telegram-runtime";
 
 export const runtime = "nodejs";
@@ -24,15 +25,26 @@ function verifySecretToken(req: NextRequest): boolean {
   return crypto.timingSafeEqual(expectedBuf, providedBuf);
 }
 
+export function GET(): NextResponse {
+  return NextResponse.json({
+    ok: true,
+    endpoint: "/api/telegram/webhook",
+    method: "POST",
+  });
+}
+
 export async function POST(req: NextRequest): Promise<NextResponse> {
   if (!verifySecretToken(req)) {
+    console.warn(
+      "[Telegram Webhook] Rejected request due to mismatched X-Telegram-Bot-Api-Secret-Token.",
+    );
     return NextResponse.json(
       { ok: false, error: "Unauthorized webhook request." },
       { status: 401 },
     );
   }
 
-  const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const botToken = normalizeBotToken(process.env.TELEGRAM_BOT_TOKEN);
   if (!botToken) {
     return NextResponse.json(
       { ok: false, error: "TELEGRAM_BOT_TOKEN is not configured." },

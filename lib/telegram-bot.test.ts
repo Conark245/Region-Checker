@@ -4,7 +4,10 @@ import {
   buildWebhookUrl,
   DEFAULT_TEMPLATE_OPTIONS,
   escapeTelegramHtml,
+  extractPublicHttpsOrigin,
   formatResultReplyHtml,
+  isValidWebhookSecret,
+  normalizeBotToken,
   parseBotCommand,
   resolvePublicBaseUrl,
 } from "./telegram-bot";
@@ -260,3 +263,40 @@ test("formatResultReplyHtml omits empty zone parentheses for PUBG and renders Ge
   assert.ok(genshinHtml.includes("UID: <code>800000001</code> (<code>os_asia</code>)"));
   assert.ok(genshinHtml.includes("Adventure Rank: <b>AR25</b>"));
 });
+
+test("normalizeBotToken, isValidWebhookSecret, and extractPublicHttpsOrigin handle edge cases cleanly", () => {
+  assert.equal(normalizeBotToken('  "bot123456:ABC_def"  '), "123456:ABC_def");
+  assert.equal(normalizeBotToken("'999:XYZ'"), "999:XYZ");
+  assert.equal(normalizeBotToken("   "), undefined);
+
+  assert.equal(isValidWebhookSecret("secret_token-123"), true);
+  assert.equal(isValidWebhookSecret("bad=secret!"), false);
+
+  assert.equal(
+    extractPublicHttpsOrigin("region-checker.onrender.com", "https"),
+    "https://region-checker.onrender.com",
+  );
+  assert.equal(extractPublicHttpsOrigin("localhost:3000", "https"), undefined);
+  assert.equal(extractPublicHttpsOrigin("10.0.0.5:3000", "https"), undefined);
+  assert.equal(
+    extractPublicHttpsOrigin("region-checker.onrender.com", "http"),
+    undefined,
+  );
+
+  assert.equal(
+    resolvePublicBaseUrl({ APP_URL: "region-checker.onrender.com/" }),
+    "https://region-checker.onrender.com",
+  );
+  assert.equal(
+    resolvePublicBaseUrl({ RENDER_EXTERNAL_HOSTNAME: "my-svc.onrender.com" }),
+    "https://my-svc.onrender.com",
+  );
+
+  assert.deepEqual(parseBotCommand(".ml\u200B 83571886\u00A02812"), {
+    type: "check",
+    game: "mlbb",
+    userId: "83571886",
+    zoneId: "2812",
+  });
+});
+
