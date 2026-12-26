@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: telegram-region-bot
+    runtime: node
+    plan: free
+    region: singapore
+    autoDeploy: true
+    buildCommand: npm install && npm run build
+    startCommand: npx next start -H 0.0.0.0 -p ${PORT:-3000}
+    healthCheckPath: /api/telegram/status
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TELEGRAM_MODE
+        value: webhook
+      - key: AUTO_REGISTER_WEBHOOK
+        value: "1"
+      - key: APP_URL
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_WEBHOOK_SECRET
+        generateValue: true
+      - key: TELEGRAM_ALLOWED_CHAT_IDS
+        sync: false

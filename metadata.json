@@ -1,0 +1,6 @@
+{
+  "name": "MLBB Region Bot",
+  "description": "Telegram Region Checker Bot and live account lookup console for Mobile Legends: Bang Bang using an optimized session-cached checker API.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
