@@ -60,9 +60,32 @@ start - Start the region checker bot
   { "game": "mlbb", "userId": "1234567", "zoneId": "2002" }
   ```
 
-## Environment Variables
+## Environment Variables (`.env`)
 
-Copy `.env.example` to `.env`:
+Create a `.env` file on your VPS (or add these variables in Railway / Render Dashboard):
+
+```env
+# Server port (automatically injected on Railway/Render; defaults to 3000 on VPS)
+PORT=3000
+
+# Public HTTPS base URL of your server (e.g. https://bot.yourdomain.com)
+# Render automatically sets RENDER_EXTERNAL_URL and Railway sets RAILWAY_PUBLIC_DOMAIN.
+APP_URL=
+
+# Telegram Bot API token obtained from @BotFather (required)
+TELEGRAM_BOT_TOKEN=
+
+# Delivery mode:
+# - webhook : Recommended for Render, Railway, or VPS behind HTTPS reverse proxy
+# - polling : Long-polling via getUpdates (best for VPS without domain/HTTPS)
+TELEGRAM_MODE=webhook
+
+# Auto-register Telegram webhook on server boot when an HTTPS URL is detected ("0" to disable)
+AUTO_REGISTER_WEBHOOK=1
+
+# Optional secret token sent by Telegram in X-Telegram-Bot-Api-Secret-Token (webhook mode)
+TELEGRAM_WEBHOOK_SECRET=
+```
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
@@ -80,8 +103,8 @@ Copy `.env.example` to `.env`:
 Ideal whether you have a domain (`webhook`) or only an IP address (`TELEGRAM_MODE=polling`):
 
 ```bash
-cp .env.example .env
-# Edit .env and set TELEGRAM_BOT_TOKEN=... and TELEGRAM_MODE=polling (or webhook + APP_URL)
+# Create .env using the template above (set TELEGRAM_BOT_TOKEN and TELEGRAM_MODE=polling if no HTTPS domain)
+nano .env
 docker compose up -d --build
 ```
 
@@ -94,8 +117,8 @@ curl http://localhost:3000/api/telegram/status
 ### 2. VPS (Node.js / PM2)
 
 ```bash
-cp .env.example .env
-# Configure .env
+# Create .env using the template above
+nano .env
 npm install
 npm run build
 npm run start
@@ -113,7 +136,7 @@ pm2 save
 `railway.json` is preconfigured with `NIXPACKS` build/start commands and `/api/telegram/status` health checks.
 
 1. Connect your GitHub repository in Railway.
-2. Add environment variables:
+2. Add environment variables from the `.env` template above:
    - `TELEGRAM_BOT_TOKEN=<your-token>`
    - `TELEGRAM_MODE=webhook`
    - `TELEGRAM_WEBHOOK_SECRET=<random-secret>`

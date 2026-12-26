@@ -1,9 +1,0 @@
-node_modules
-.next
-.git
-.aistudio
-.playwright-cli
-.env*
-!.env.example
-*.log
-.DS_Store

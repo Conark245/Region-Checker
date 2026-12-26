@@ -8,7 +8,9 @@ RUN npm install --no-audit --no-fund
 FROM node:20-alpine AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
-COPY . .
+COPY package.json next.config.ts tsconfig.json instrumentation.ts ./
+COPY app ./app
+COPY lib ./lib
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_OPTIONS="--max-old-space-size=384"
 RUN npm run build
