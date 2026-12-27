@@ -150,19 +150,17 @@ function formatDoubleDiamondTierHtml(pack: unknown): string {
   const status = getTierStatus(obj);
 
   if (status === "Available") {
-    return `🟢 ${name}: <b>Available</b>`;
+    return `🟢 ${name}`;
   }
   if (status === "Unavailable") {
-    return `🔴 ${name}: <b>Unavailable</b>`;
+    return `🔴 ${name}`;
   }
   return `• ${name}`;
 }
 
 function formatPassTierHtml(pack: PassPackTier): string {
   const name = escapeTelegramHtml(pack.name);
-  return pack.eligible
-    ? `🟢 ${name}: <b>Available</b>`
-    : `🔴 ${name}: <b>Unavailable</b>`;
+  return pack.eligible ? `🟢 ${name}` : `🔴 ${name}`;
 }
 
 function normalizeNumericToken(raw: string): string | null {
@@ -424,7 +422,7 @@ function summarizeDoubleDiamondCount(
   packs: EligiblePack[],
 ): string {
   if (packs.length === 0) {
-    return isDoubleDiamond ? "Available" : "Unavailable";
+    return isDoubleDiamond ? "🟢" : "🔴";
   }
 
   let availableCount = 0;
@@ -438,11 +436,11 @@ function summarizeDoubleDiamondCount(
   }
 
   if (counted === 0) {
-    return isDoubleDiamond ? "Available" : "Unavailable";
+    return isDoubleDiamond ? "🟢" : "🔴";
   }
 
-  const label = availableCount > 0 ? "Available" : "Unavailable";
-  return `${label} (${availableCount}/${counted})`;
+  const icon = availableCount > 0 ? "🟢" : "🔴";
+  return `${icon} (${availableCount}/${counted})`;
 }
 
 export function formatResultReplyHtml(
@@ -482,13 +480,12 @@ export function formatResultReplyHtml(
         result.isDoubleDiamond,
         result.eligiblePacks,
       );
-      const ddIcon = ddSummary.startsWith("Available") ? "🟢" : "🔴";
-      parts.push(`Double Diamond: ${ddIcon} <b>${escapeTelegramHtml(ddSummary)}</b>`);
+      parts.push(`Double Diamond: <b>${escapeTelegramHtml(ddSummary)}</b>`);
     }
 
     if (showPassesSection && result.passes) {
       const passSummary = result.passes
-        .map((p) => `${p.eligible ? "🟢" : "🔴"} ${p.name}: ${p.eligible ? "Available" : "Unavailable"}`)
+        .map((p) => `${p.eligible ? "🟢" : "🔴"} ${p.name}`)
         .join(" | ");
       parts.push(`Passes: <b>${escapeTelegramHtml(passSummary)}</b>`);
     }
@@ -513,8 +510,7 @@ export function formatResultReplyHtml(
       result.isDoubleDiamond,
       result.eligiblePacks,
     );
-    const ddIcon = ddSummary.startsWith("Available") ? "🟢" : "🔴";
-    lines.push(`Double Diamond: ${ddIcon} <b>${escapeTelegramHtml(ddSummary)}</b>`);
+    lines.push(`Double Diamond: <b>${escapeTelegramHtml(ddSummary)}</b>`);
   }
 
   const showTiers =

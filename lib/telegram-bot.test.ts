@@ -159,10 +159,12 @@ test("formatResultReplyHtml renders MLBB Double Diamond tiers cleanly with Avail
 
   assert.ok(html.includes("Pro&lt;Player&gt;"));
   assert.ok(html.includes("<code>1234567</code> (<code>2002</code>)"));
-  assert.ok(html.includes("Double Diamond: 🟢 <b>Available (2/4)</b>"));
+  assert.ok(html.includes("Double Diamond: <b>🟢 (2/4)</b>"));
   assert.ok(html.includes("<b>Double Diamond Tiers</b>"));
-  assert.ok(html.includes("🟢 50+50 Diamonds: <b>Available</b>"));
-  assert.ok(html.includes("🔴 500+500 Diamonds: <b>Unavailable</b>"));
+  assert.ok(html.includes("🟢 50+50 Diamonds"));
+  assert.ok(html.includes("🔴 500+500 Diamonds"));
+  assert.ok(!html.includes("Available"));
+  assert.ok(!html.includes("Unavailable"));
   assert.ok(!html.includes("Additional Details"));
   assert.ok(!html.includes("Weekly Pass"));
   assert.ok(html.includes("Source: region-checker"));
@@ -192,9 +194,10 @@ test("formatResultReplyHtml marks Double Diamond Unavailable (0/4) when all MCGG
   );
 
   assert.ok(html.includes("MCGG Account Info"));
-  assert.ok(html.includes("Double Diamond: 🔴 <b>Unavailable (0/4)</b>"));
-  assert.ok(html.includes("🔴 50+50 Diamonds: <b>Unavailable</b>"));
-  assert.ok(html.includes("🔴 500+500 Diamonds: <b>Unavailable</b>"));
+  assert.ok(html.includes("Double Diamond: <b>🔴 (0/4)</b>"));
+  assert.ok(html.includes("🔴 50+50 Diamonds"));
+  assert.ok(html.includes("🔴 500+500 Diamonds"));
+  assert.ok(!html.includes("Unavailable"));
   assert.ok(html.includes("Xaviera.Clever&amp;62"));
 });
 
@@ -339,8 +342,10 @@ test("formatResultReplyHtml renders MLBB and MCGG Passes & Bundles section clean
 
   const fullHtml = formatResultReplyHtml(result, DEFAULT_TEMPLATE_OPTIONS);
   assert.ok(fullHtml.includes("<b>Passes &amp; Bundles</b>"));
-  assert.ok(fullHtml.includes("🟢 Weekly Diamond Pass: <b>Available</b>"));
-  assert.ok(fullHtml.includes("🔴 Twilight Pass: <b>Unavailable</b>"));
+  assert.ok(fullHtml.includes("🟢 Weekly Diamond Pass"));
+  assert.ok(fullHtml.includes("🔴 Twilight Pass"));
+  assert.ok(!fullHtml.includes("Available"));
+  assert.ok(!fullHtml.includes("Unavailable"));
   assert.ok(!fullHtml.includes("stack limit not exposed"));
   assert.ok(!fullHtml.includes("Additional Details"));
 
@@ -350,7 +355,7 @@ test("formatResultReplyHtml renders MLBB and MCGG Passes & Bundles section clean
   });
   assert.ok(
     compactHtml.includes(
-      "Passes: <b>🟢 Weekly Diamond Pass: Available | 🔴 Twilight Pass: Unavailable</b>",
+      "Passes: <b>🟢 Weekly Diamond Pass | 🔴 Twilight Pass</b>",
     ),
   );
 });
