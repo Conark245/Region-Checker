@@ -300,3 +300,60 @@ test("normalizeBotToken, isValidWebhookSecret, and extractPublicHttpsOrigin hand
   });
 });
 
+test("formatResultReplyHtml renders MLBB and MCGG Passes & Bundles section cleanly", () => {
+  const result = {
+    game: "mlbb" as const,
+    userId: "83571886",
+    zoneId: "2812",
+    username: "Sagi",
+    region: "Myanmar (MM)",
+    isDoubleDiamond: false,
+    eligiblePacks: [
+      { name: "50+50 Diamonds", eligible: false, status: "Unavailable" },
+      { name: "150+150 Diamonds", eligible: false, status: "Unavailable" },
+      { name: "250+250 Diamonds", eligible: false, status: "Unavailable" },
+      { name: "500+500 Diamonds", eligible: false, status: "Unavailable" },
+    ],
+    passes: [
+      {
+        name: "Weekly Diamond Pass",
+        category: "pass_bundle" as const,
+        eligible: true,
+        status: "Available" as const,
+        limitChecked: false,
+      },
+      {
+        name: "Twilight Pass",
+        category: "pass_bundle" as const,
+        eligible: false,
+        status: "Unavailable" as const,
+        limitChecked: true,
+      },
+    ],
+    rawFields: {
+      double_diamond_summary: "0/4 Available (All Unavailable)",
+      passes_summary: "Available (1/2)",
+    },
+    source: "region-checker+mobapay",
+  };
+
+  const fullHtml = formatResultReplyHtml(result, DEFAULT_TEMPLATE_OPTIONS);
+  assert.ok(fullHtml.includes("<b>Passes &amp; Bundles</b>"));
+  assert.ok(
+    fullHtml.includes(
+      "• Weekly Diamond Pass: <b>Available</b> <i>(stack limit not exposed)</i>",
+    ),
+  );
+  assert.ok(fullHtml.includes("• Twilight Pass: <b>Unavailable</b>"));
+  assert.ok(!fullHtml.includes("Additional Details"));
+
+  const compactHtml = formatResultReplyHtml(result, {
+    ...DEFAULT_TEMPLATE_OPTIONS,
+    compactMode: true,
+  });
+  assert.ok(
+    compactHtml.includes(
+      "Passes: <b>Weekly Diamond Pass: Available | Twilight Pass: Unavailable</b>",
+    ),
+  );
+});

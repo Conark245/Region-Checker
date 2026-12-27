@@ -23,6 +23,7 @@ import {
   statusToError,
   transportToError,
 } from "./checker-shared";
+import { fetchPassBundles } from "./pass-checker";
 
 const UPSTREAM_ORIGIN = "https://buzzgamingshop.com";
 const UPSTREAM_PAGE_URL = `${UPSTREAM_ORIGIN}/region-checker`;
@@ -476,6 +477,36 @@ async function performRegionCheck(
   return normalizeCheckerResult(response.data, game, userId, zoneId);
 }
 
+async function performFullCheck(
+  game: GameKind,
+  userId: string,
+  zoneId = "",
+): Promise<UnifiedCheckResult> {
+  const config = SUPPORTED_GAMES[game];
+  const shouldFetchPasses = config.hasDoubleDiamond && Boolean(zoneId);
+
+  const [regionResult, passResult] = await Promise.all([
+    performRegionCheck(game, userId, zoneId),
+    shouldFetchPasses
+      ? fetchPassBundles(game, userId, zoneId)
+      : Promise.resolve(null),
+  ]);
+
+  if (!passResult || passResult.packs.length === 0) {
+    return regionResult;
+  }
+
+  return {
+    ...regionResult,
+    passes: passResult.packs,
+    rawFields: {
+      ...regionResult.rawFields,
+      passes_summary: passResult.summary,
+    },
+    source: `${regionResult.source}+mobapay`,
+  };
+}
+
 export function checkRegionAccount(
   game: GameKind,
   userId: string,
@@ -485,7 +516,7 @@ export function checkRegionAccount(
   const existing = checksInFlight.get(key);
   if (existing) return existing;
 
-  const request = performRegionCheck(game, userId, zoneId).finally(() => {
+  const request = performFullCheck(game, userId, zoneId).finally(() => {
     checksInFlight.delete(key);
   });
 

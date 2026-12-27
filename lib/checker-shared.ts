@@ -25,6 +25,15 @@ export type DoubleDiamondTier = {
   status: "Available" | "Unavailable";
 };
 
+export type PassPackTier = {
+  name: string;
+  category: "pass_bundle";
+  eligible: boolean;
+  status: "Available" | "Unavailable";
+  limitChecked?: boolean;
+  sku?: string;
+};
+
 export type EligiblePack = {
   name?: string;
   label?: string;
@@ -44,6 +53,7 @@ export type UnifiedCheckResult = {
   region: string;
   isDoubleDiamond: boolean | null;
   eligiblePacks: EligiblePack[];
+  passes?: PassPackTier[];
   rawFields: Record<string, unknown>;
   source: string;
 };

@@ -3,6 +3,7 @@ import {
   type CheckerErrorCode,
   type EligiblePack,
   type GameKind,
+  type PassPackTier,
   type UnifiedCheckResult,
 } from "./checker-shared";
 
@@ -24,6 +25,7 @@ export type BotReplyTemplateOptions = {
   showCopyableId: boolean;
   showDoubleDiamond: boolean;
   showEligiblePacks: boolean;
+  showPasses?: boolean;
   showAllFields: boolean;
   showSource: boolean;
   compactMode: boolean;
@@ -38,18 +40,19 @@ export const DEFAULT_TEMPLATE_OPTIONS: BotReplyTemplateOptions = {
   showCopyableId: true,
   showDoubleDiamond: true,
   showEligiblePacks: true,
+  showPasses: true,
   showAllFields: true,
   showSource: false,
   compactMode: false,
 };
 
 export const BOT_FATHER_COMMANDS = [
-  { command: "ml", description: "Check MLBB region & Double Diamond" },
-  { command: "mcgg", description: "Check Magic Chess: Go Go region & Double Diamond" },
+  { command: "ml", description: "Check MLBB region, Double Diamond & passes" },
+  { command: "mcgg", description: "Check MCGG region, Double Diamond & passes" },
   { command: "pubg", description: "Check PUBG Mobile player region (.pubg ID)" },
   { command: "ff", description: "Check Free Fire player region (.ff ID)" },
   { command: "genshin", description: "Check Genshin Impact UID & server (.gi UID)" },
-  { command: "check", description: "Alias for MLBB region & Double Diamond check" },
+  { command: "check", description: "Alias for MLBB region, Double Diamond & passes" },
   { command: "help", description: "Show command examples and usage" },
   { command: "start", description: "Start the region checker bot" },
 ] as const;
@@ -147,6 +150,15 @@ function formatDoubleDiamondTierHtml(pack: unknown): string {
   const status = getTierStatus(obj);
 
   return status ? `${name}: <b>${status}</b>` : name;
+}
+
+function formatPassTierHtml(pack: PassPackTier): string {
+  const name = escapeTelegramHtml(pack.name);
+  const status = pack.eligible ? "Available" : "Unavailable";
+  if (pack.eligible && pack.limitChecked === false) {
+    return `${name}: <b>${status}</b> <i>(stack limit not exposed)</i>`;
+  }
+  return `${name}: <b>${status}</b>`;
 }
 
 function normalizeNumericToken(raw: string): string | null {
@@ -349,7 +361,7 @@ export function formatStartReplyHtml(): string {
   return [
     "<b>Multi-Game Region Checker Bot</b>",
     "",
-    "Check player nickname, account region, and Double Diamond status across MLBB, MCGG, PUBG Mobile, Free Fire, and Genshin Impact.",
+    "Check player nickname, account region, Double Diamond, and pass/bundle status across MLBB, MCGG, PUBG Mobile, Free Fire, and Genshin Impact.",
     "",
     "<b>Commands</b>",
     "• <code>.ml 1234567 2002</code> — Mobile Legends: Bang Bang",
@@ -365,11 +377,11 @@ export function formatHelpReplyHtml(): string {
   return [
     "<b>How to Check an Account</b>",
     "",
-    "<b>Mobile Legends: Bang Bang</b>",
+    "<b>Mobile Legends: Bang Bang</b> (Region, Double Diamond &amp; Passes)",
     "• <code>.ml 1234567 2002</code> or <code>.ml 1234567 (2002)</code>",
     "• <code>/ml 1234567 2002</code> or <code>/check 1234567 2002</code>",
     "",
-    "<b>Magic Chess: Go Go</b>",
+    "<b>Magic Chess: Go Go</b> (Region, Double Diamond &amp; Passes)",
     "• <code>.mcgg 12345 1001</code> or <code>.mcgg 12345 (1001)</code>",
     "",
     "<b>PUBG Mobile &amp; Free Fire</b>",
@@ -450,6 +462,11 @@ export function formatResultReplyHtml(
 
   const idLabel = result.game === "genshin" ? "UID" : "User ID";
 
+  const showPassesSection =
+    (options.showPasses ?? true) &&
+    Array.isArray(result.passes) &&
+    result.passes.length > 0;
+
   if (options.compactMode) {
     const parts = [
       `<b>${header}</b>`,
@@ -462,6 +479,13 @@ export function formatResultReplyHtml(
         result.eligiblePacks,
       );
       parts.push(`Double Diamond: <b>${escapeTelegramHtml(ddSummary)}</b>`);
+    }
+
+    if (showPassesSection && result.passes) {
+      const passSummary = result.passes
+        .map((p) => `${p.name}: ${p.eligible ? "Available" : "Unavailable"}`)
+        .join(" | ");
+      parts.push(`Passes: <b>${escapeTelegramHtml(passSummary)}</b>`);
     }
 
     if (options.showSource) {
@@ -500,12 +524,23 @@ export function formatResultReplyHtml(
     }
   }
 
+  if (showPassesSection && result.passes) {
+    lines.push("");
+    lines.push("<b>Passes &amp; Bundles</b>");
+    for (const pass of result.passes) {
+      lines.push(`• ${formatPassTierHtml(pass)}`);
+    }
+  }
+
   if (options.showAllFields) {
-    const hiddenKeys = new Set(
-      showTiers || result.isDoubleDiamond !== null
-        ? ["double_diamond_summary", "unavailable_double_diamond"]
-        : [],
-    );
+    const hiddenKeys = new Set<string>();
+    if (showTiers || result.isDoubleDiamond !== null) {
+      hiddenKeys.add("double_diamond_summary");
+      hiddenKeys.add("unavailable_double_diamond");
+    }
+    if (showPassesSection) {
+      hiddenKeys.add("passes_summary");
+    }
 
     const extraEntries = Object.entries(result.rawFields).filter(
       ([key]) => !hiddenKeys.has(key),
