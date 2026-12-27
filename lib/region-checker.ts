@@ -1,4 +1,8 @@
-import axios, { type AxiosInstance, type AxiosResponse } from "axios";
+import axios, {
+  type AxiosError,
+  type AxiosInstance,
+  type AxiosResponse,
+} from "axios";
 import https from "node:https";
 import {
   CheckerApiError,
@@ -34,7 +38,9 @@ const USER_AGENT =
   "AppleWebKit/537.36 (KHTML, like Gecko) " +
   "Chrome/124.0.0.0 Safari/537.36";
 
-const REQUEST_TIMEOUT_MS = 8_000;
+const REQUEST_TIMEOUT_MS = 10_000;
+const RETRY_TIMEOUT_MS = 12_000;
+const RETRY_DELAY_MS = 300;
 const SESSION_TTL_MS = 3 * 60_000;
 const MAX_UPSTREAM_BODY_BYTES = 1_500_000;
 const DD_AMOUNTS = [50, 150, 250, 500] as const;
@@ -101,8 +107,11 @@ export { GENSHIN_SERVERS, GENSHIN_SERVER_LABELS, normalizeGenshinServer };
 
 const httpsAgent = new https.Agent({
   keepAlive: true,
+  keepAliveMsecs: 1_000,
+  scheduling: "lifo",
   maxSockets: 80,
   maxFreeSockets: 16,
+  timeout: RETRY_TIMEOUT_MS,
 });
 
 const upstreamClient: AxiosInstance = axios.create({
@@ -311,57 +320,108 @@ export function normalizeCheckerResult(
   };
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isRetryableTransportError(error: unknown): boolean {
+  if (!axios.isAxiosError(error)) return false;
+  const axiosError = error as AxiosError;
+  const code = axiosError.code ?? "";
+  const msg = axiosError.message.toLowerCase();
+  return (
+    code === "ETIMEDOUT" ||
+    code === "ECONNABORTED" ||
+    code === "ECONNRESET" ||
+    code === "EPIPE" ||
+    code === "EAI_AGAIN" ||
+    code === "ENOTFOUND" ||
+    msg.includes("timeout") ||
+    msg.includes("socket hang up")
+  );
+}
+
+function isRetryableHttpStatus(status: number): boolean {
+  return (
+    status === 408 ||
+    status === 429 ||
+    status === 500 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    (status >= 520 && status <= 524)
+  );
+}
+
 async function fetchSession(): Promise<Session> {
-  try {
-    const response = await upstreamClient.get<string>(UPSTREAM_PAGE_URL, {
-      responseType: "text",
-      headers: {
-        Accept:
-          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-      },
-    });
+  let lastError: unknown;
 
-    if (
-      isCloudflareHtmlOrHeaders(
-        response.status,
-        response.data,
-        response.headers as Record<string, unknown>,
-      )
-    ) {
-      throw new CheckerApiError(
-        503,
-        "CLOUDFLARE_PROTECTED",
-        "Upstream checker temporarily challenged the automated request.",
-      );
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await upstreamClient.get<string>(UPSTREAM_PAGE_URL, {
+        responseType: "text",
+        timeout: attempt === 0 ? REQUEST_TIMEOUT_MS : RETRY_TIMEOUT_MS,
+        headers: {
+          Accept:
+            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          ...(attempt > 0 ? { Connection: "close" } : {}),
+        },
+      });
+
+      if (
+        isCloudflareHtmlOrHeaders(
+          response.status,
+          response.data,
+          response.headers as Record<string, unknown>,
+        )
+      ) {
+        throw new CheckerApiError(
+          503,
+          "CLOUDFLARE_PROTECTED",
+          "Upstream checker temporarily challenged the automated request.",
+        );
+      }
+
+      if (isRetryableHttpStatus(response.status) && attempt === 0) {
+        await sleep(RETRY_DELAY_MS);
+        continue;
+      }
+
+      if (response.status < 200 || response.status >= 300) {
+        throw statusToError(response.status, "session handshake", "Region Checker");
+      }
+
+      const html = typeof response.data === "string" ? response.data : "";
+      const csrfToken = extractCsrfToken(html);
+      const cookieHeader = buildCookieHeader(getSetCookies(response));
+
+      if (!csrfToken || !cookieHeader) {
+        throw new CheckerApiError(
+          502,
+          "UPSTREAM_BAD_RESPONSE",
+          "Upstream checker returned an incomplete session handshake.",
+        );
+      }
+
+      const session: Session = {
+        csrfToken,
+        cookieHeader,
+        expiresAt: Date.now() + SESSION_TTL_MS,
+      };
+
+      cachedSession = session;
+      return session;
+    } catch (error) {
+      lastError = error;
+      if (attempt === 0 && isRetryableTransportError(error)) {
+        await sleep(RETRY_DELAY_MS);
+        continue;
+      }
+      throw transportToError(error, "Region Checker");
     }
-
-    if (response.status < 200 || response.status >= 300) {
-      throw statusToError(response.status, "session handshake", "Region Checker");
-    }
-
-    const html = typeof response.data === "string" ? response.data : "";
-    const csrfToken = extractCsrfToken(html);
-    const cookieHeader = buildCookieHeader(getSetCookies(response));
-
-    if (!csrfToken || !cookieHeader) {
-      throw new CheckerApiError(
-        502,
-        "UPSTREAM_BAD_RESPONSE",
-        "Upstream checker returned an incomplete session handshake.",
-      );
-    }
-
-    const session: Session = {
-      csrfToken,
-      cookieHeader,
-      expiresAt: Date.now() + SESSION_TTL_MS,
-    };
-
-    cachedSession = session;
-    return session;
-  } catch (error) {
-    throw transportToError(error, "Region Checker");
   }
+
+  throw transportToError(lastError, "Region Checker");
 }
 
 function getSession(): Promise<Session> {
@@ -407,6 +467,7 @@ async function sendValidateAccount(
   userId: string,
   zoneId: string,
   session: Session,
+  options?: { forceFreshConnection?: boolean; timeoutMs?: number },
 ): Promise<AxiosResponse<unknown>> {
   const body: Record<string, unknown> = {
     gameid: config.gameId,
@@ -420,6 +481,7 @@ async function sendValidateAccount(
   }
 
   return upstreamClient.post<unknown>(UPSTREAM_VALIDATE_URL, body, {
+    timeout: options?.timeoutMs ?? REQUEST_TIMEOUT_MS,
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
@@ -428,6 +490,7 @@ async function sendValidateAccount(
       Origin: UPSTREAM_ORIGIN,
       Referer: UPSTREAM_PAGE_URL,
       "X-Requested-With": "XMLHttpRequest",
+      ...(options?.forceFreshConnection ? { Connection: "close" } : {}),
     },
   });
 }
@@ -441,7 +504,31 @@ async function performRegionCheck(
   const label = gameShortLabel(game);
 
   let session = await getSession();
-  let response = await sendValidateAccount(config, userId, zoneId, session);
+  let response: AxiosResponse<unknown>;
+
+  try {
+    response = await sendValidateAccount(config, userId, zoneId, session, {
+      timeoutMs: REQUEST_TIMEOUT_MS,
+    });
+  } catch (error) {
+    if (!isRetryableTransportError(error)) {
+      throw transportToError(error, label);
+    }
+
+    // Retry once with a fresh TCP/TLS socket and refreshed session.
+    await sleep(RETRY_DELAY_MS);
+    invalidateSession(session);
+    session = await getSession();
+    try {
+      response = await sendValidateAccount(config, userId, zoneId, session, {
+        forceFreshConnection: true,
+        timeoutMs: RETRY_TIMEOUT_MS,
+      });
+    } catch (retryError) {
+      throw transportToError(retryError, label);
+    }
+  }
+
   updateSessionCookies(session, response);
 
   if (
@@ -458,11 +545,22 @@ async function performRegionCheck(
     );
   }
 
-  // Refresh session once when CSRF/session cookie expires.
-  if (isSessionRejected(response.status)) {
-    invalidateSession(session);
+  // Refresh session once when CSRF/session cookie expires or upstream returns transient 5xx/429.
+  if (isSessionRejected(response.status) || isRetryableHttpStatus(response.status)) {
+    if (isRetryableHttpStatus(response.status)) {
+      await sleep(RETRY_DELAY_MS);
+    } else {
+      invalidateSession(session);
+    }
     session = await getSession();
-    response = await sendValidateAccount(config, userId, zoneId, session);
+    try {
+      response = await sendValidateAccount(config, userId, zoneId, session, {
+        forceFreshConnection: true,
+        timeoutMs: RETRY_TIMEOUT_MS,
+      });
+    } catch (retryError) {
+      throw transportToError(retryError, label);
+    }
     updateSessionCookies(session, response);
   }
 
@@ -477,6 +575,11 @@ async function performRegionCheck(
   return normalizeCheckerResult(response.data, game, userId, zoneId);
 }
 
+function canFallbackToMobaPay(error: unknown): boolean {
+  if (!(error instanceof CheckerApiError)) return true;
+  return error.code !== "INVALID_PLAYER" && error.code !== "BAD_REQUEST";
+}
+
 async function performFullCheck(
   game: GameKind,
   userId: string,
@@ -485,13 +588,49 @@ async function performFullCheck(
   const config = SUPPORTED_GAMES[game];
   const shouldFetchPasses = config.hasDoubleDiamond && Boolean(zoneId);
 
-  const [regionResult, passResult] = await Promise.all([
+  const [regionSettled, passSettled] = await Promise.allSettled([
     performRegionCheck(game, userId, zoneId),
     shouldFetchPasses
       ? fetchPassBundles(game, userId, zoneId)
       : Promise.resolve(null),
   ]);
 
+  const passResult = passSettled.status === "fulfilled" ? passSettled.value : null;
+
+  if (regionSettled.status === "rejected") {
+    const error = regionSettled.reason;
+    if (
+      shouldFetchPasses &&
+      passResult &&
+      passResult.username &&
+      canFallbackToMobaPay(error)
+    ) {
+      const rawFields: Record<string, unknown> = {};
+      if (passResult.doubleDiamondSummary) {
+        rawFields.double_diamond_summary = passResult.doubleDiamondSummary;
+      }
+      if (passResult.summary) {
+        rawFields.passes_summary = passResult.summary;
+      }
+
+      return {
+        game,
+        userId,
+        zoneId,
+        username: passResult.username,
+        region: "Unavailable",
+        isDoubleDiamond: passResult.isDoubleDiamond,
+        eligiblePacks: passResult.doubleDiamondTiers,
+        ...(passResult.packs.length > 0 ? { passes: passResult.packs } : {}),
+        rawFields,
+        source: "mobapay-fallback",
+      };
+    }
+
+    throw error;
+  }
+
+  const regionResult = regionSettled.value;
   if (!passResult || passResult.packs.length === 0) {
     return regionResult;
   }

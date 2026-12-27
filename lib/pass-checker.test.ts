@@ -144,3 +144,63 @@ test("extractPassBundlesFromMobaPay returns null on invalid account or unsupport
   );
   assert.equal(extractPassBundlesFromMobaPay({ code: 0 }, "pubg"), null);
 });
+
+test("extractPassBundlesFromMobaPay extracts username and Double Diamond shelves for fallback", () => {
+  const result = extractPassBundlesFromMobaPay(
+    {
+      code: 0,
+      data: {
+        user_info: { code: 0, user_name: "FallbackHero" },
+        shop_info: {
+          good_list: [],
+          shelf_location: [
+            {
+              title: "Double Diamonds on First Recharge",
+              goods: [
+                {
+                  id: 1,
+                  title: "50+50",
+                  sku: "com.moonton.diamond_mt_ru_50",
+                  goods_limit: { reached_limit: false, app_limit_is_over: false },
+                },
+                {
+                  id: 2,
+                  title: "150+150",
+                  sku: "com.moonton.diamond_mt_ru_150",
+                  goods_limit: { reached_limit: true, app_limit_is_over: false },
+                },
+                {
+                  id: 3,
+                  title: "250+250",
+                  sku: "com.moonton.diamond_mt_ru_250",
+                  goods_limit: { reached_limit: false, app_limit_is_over: false },
+                },
+                {
+                  id: 4,
+                  title: "500+500",
+                  sku: "com.moonton.diamond_mt_ru_500",
+                  goods_limit: { reached_limit: true, app_limit_is_over: false },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    },
+    "mlbb",
+  );
+
+  assert.ok(result);
+  assert.equal(result.username, "FallbackHero");
+  assert.equal(result.isDoubleDiamond, true);
+  assert.equal(result.doubleDiamondSummary, "2/4 Available (50+50, 250+250)");
+  assert.deepEqual(
+    result.doubleDiamondTiers.map((t) => `${t.name}:${t.status}`),
+    [
+      "50+50 Diamonds:Available",
+      "150+150 Diamonds:Unavailable",
+      "250+250 Diamonds:Available",
+      "500+500 Diamonds:Unavailable",
+    ],
+  );
+});
